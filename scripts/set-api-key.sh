@@ -38,9 +38,13 @@ info "About to replace the extractor's key${current:+ (…${current: -4})} with 
 unset current
 confirm "Proceed?" || die "Cancelled. Nothing was changed."
 
-# pass the value on stdin, not on the command line (command lines are visible to other processes)
-printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' "$PARAM" "$KEY" |
-  aws ssm put-parameter --cli-input-json file:///dev/stdin >/dev/null
+# Pass the value in a file readable only by you, not on the command line (command lines are visible to other
+# processes). Not via a pipe: the AWS CLI reads file:///dev/stdin as empty ("Invalid JSON received").
+tmpdir="$(umask 077 && mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT
+(umask 077 && printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' "$PARAM" "$KEY" > "$tmpdir/req.json")
+aws ssm put-parameter --cli-input-json "file://$tmpdir/req.json" >/dev/null
+rm -rf "$tmpdir"
 ok "Stored. Extractor instances started from now on use the new key (idle ones are replaced within about 15 minutes)."
 
 if [ "$FROM" = "pasted" ] && confirm "Also save it in the macOS Keychain for local use ($KEYCHAIN_SERVICE)?"; then
